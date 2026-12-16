@@ -7,48 +7,44 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Run the migrations.
+     * Menambahkan kolom dasar yang belum tersedia.
+     * Tabel sudah dibuat oleh migration sebelumnya.
      */
     public function up(): void
     {
-        Schema::create('nutrition_calculations', function (Blueprint $table) {
-            $table->id();
+        Schema::table('nutrition_calculations', function (Blueprint $table) {
+            if (!Schema::hasColumn('nutrition_calculations', 'calculation_date')) {
+                $table->date('calculation_date')->nullable();
+            }
 
-            // Anak yang dihitung gizinya
-            $table->foreignId('child_id')
-                ->constrained('children')
-                ->cascadeOnDelete();
+            if (!Schema::hasColumn('nutrition_calculations', 'age_in_months')) {
+                $table->integer('age_in_months')->nullable();
+            }
 
-            // Tanggal perhitungan
-            $table->date('calculation_date');
+            if (!Schema::hasColumn('nutrition_calculations', 'bmi')) {
+                $table->decimal('bmi', 6, 2)->nullable();
+            }
 
-            // Umur anak saat perhitungan (bulan)
-            $table->integer('age_in_months');
+            if (!Schema::hasColumn('nutrition_calculations', 'nutrition_status')) {
+                $table->string('nutrition_status')->nullable();
+            }
 
-            // Berat badan
-            $table->decimal('weight', 5, 2);
-
-            // Tinggi badan
-            $table->decimal('height', 5, 2);
-
-            // Indeks Massa Tubuh
-            $table->decimal('bmi', 6, 2)->nullable();
-
-            // Status gizi
-            $table->string('nutrition_status');
-
-            // Catatan / rekomendasi
-            $table->text('recommendation')->nullable();
-
-            $table->timestamps();
+            if (!Schema::hasColumn('nutrition_calculations', 'recommendation')) {
+                $table->text('recommendation')->nullable();
+            }
         });
     }
 
-    /**
-     * Reverse the migrations.
-     */
     public function down(): void
     {
-        Schema::dropIfExists('nutrition_calculations');
+        Schema::table('nutrition_calculations', function (Blueprint $table) {
+            $table->dropColumn([
+                'calculation_date',
+                'age_in_months',
+                'bmi',
+                'nutrition_status',
+                'recommendation',
+            ]);
+        });
     }
 };

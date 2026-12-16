@@ -6,54 +6,30 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Menambahkan kolom kebutuhan energi,
-     * zat gizi makro, dan food quantitative.
-     */
     public function up(): void
     {
         Schema::table('nutrition_calculations', function (Blueprint $table) {
+            if (!Schema::hasColumn('nutrition_calculations', 'protein_requirement')) {
+                $table->decimal('protein_requirement', 8, 2)->nullable();
+            }
 
-            // Kebutuhan energi dalam satuan kkal per hari
-            $table->decimal('energy_requirement', 8, 2)
-                ->nullable()
-                ->after('bmi');
+            if (!Schema::hasColumn('nutrition_calculations', 'fat_requirement')) {
+                $table->decimal('fat_requirement', 8, 2)->nullable();
+            }
 
-            // Kebutuhan protein dalam gram per hari
-            $table->decimal('protein_requirement', 8, 2)
-                ->nullable()
-                ->after('energy_requirement');
-
-            // Kebutuhan lemak dalam gram per hari
-            $table->decimal('fat_requirement', 8, 2)
-                ->nullable()
-                ->after('protein_requirement');
-
-            // Kebutuhan karbohidrat dalam gram per hari
-            $table->decimal('carbohydrate_requirement', 8, 2)
-                ->nullable()
-                ->after('fat_requirement');
-
-            // Food quantitative disimpan dalam bentuk JSON
-            $table->json('food_quantitative')
-                ->nullable()
-                ->after('carbohydrate_requirement');
+            if (!Schema::hasColumn('nutrition_calculations', 'carbohydrate_requirement')) {
+                $table->decimal('carbohydrate_requirement', 8, 2)->nullable();
+            }
         });
     }
 
-    /**
-     * Menghapus kembali kolom jika migration dibatalkan.
-     */
     public function down(): void
     {
         Schema::table('nutrition_calculations', function (Blueprint $table) {
-
             $table->dropColumn([
-                'energy_requirement',
                 'protein_requirement',
                 'fat_requirement',
                 'carbohydrate_requirement',
-                'food_quantitative',
             ]);
         });
     }
