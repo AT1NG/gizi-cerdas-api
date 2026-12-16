@@ -6,11 +6,16 @@ use App\Http\Controllers\Controller;
 use App\Models\Child;
 use App\Models\GrowthStandard;
 use App\Models\NutritionCalculation;
+use App\Services\AnthropometryService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 
 class NutritionController extends Controller
 {
+    public function __construct(private AnthropometryService $anthropometry)
+    {
+    }
+
     public function index()
     {
         $calculations = NutritionCalculation::with('child.user')
@@ -34,7 +39,7 @@ class NutritionController extends Controller
     {
         $request->validate([
             'child_id' => 'required|exists:children,id',
-            'calculation_date' => 'required|date',
+            'calculation_date' => ['required', 'date', $this->notBeforeBirth($request)],
             'weight' => 'required|numeric|min:0.1',
             'height' => 'required|numeric|min:1',
         ], [
@@ -55,16 +60,9 @@ class NutritionController extends Controller
             $request->height
         );
 
-        NutritionCalculation::create([
-            'child_id' => $result['child']->id,
-            'calculation_date' => $request->calculation_date,
-            'age_in_months' => $result['ageInMonths'],
-            'weight' => $result['weight'],
-            'height' => $result['height'],
-            'bmi' => round($result['bmi'], 2),
-            'nutrition_status' => $result['nutritionStatus'],
-            'recommendation' => $result['recommendation'],
-        ]);
+        (new NutritionCalculation())
+            ->forceFill($this->attributes($result, $request->calculation_date))
+            ->save();
 
         return redirect()
             ->route('admin.nutrition.index')
@@ -109,7 +107,7 @@ class NutritionController extends Controller
 
         $request->validate([
             'child_id' => 'required|exists:children,id',
-            'calculation_date' => 'required|date',
+            'calculation_date' => ['required', 'date', $this->notBeforeBirth($request)],
             'weight' => 'required|numeric|min:0.1',
             'height' => 'required|numeric|min:1',
         ], [
@@ -130,16 +128,9 @@ class NutritionController extends Controller
             $request->height
         );
 
-        $calculation->update([
-            'child_id' => $result['child']->id,
-            'calculation_date' => $request->calculation_date,
-            'age_in_months' => $result['ageInMonths'],
-            'weight' => $result['weight'],
-            'height' => $result['height'],
-            'bmi' => round($result['bmi'], 2),
-            'nutrition_status' => $result['nutritionStatus'],
-            'recommendation' => $result['recommendation'],
-        ]);
+        $calculation
+            ->forceFill($this->attributes($result, $request->calculation_date))
+            ->save();
 
         return redirect()
             ->route('admin.nutrition.index')
@@ -157,6 +148,44 @@ class NutritionController extends Controller
             ->with('success', 'Data perhitungan gizi berhasil dihapus.');
     }
 
+    private function notBeforeBirth(Request $request): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail) use ($request) {
+            $birthDate = Child::find($request->child_id)?->birth_date;
+
+            if ($birthDate && Carbon::parse($value)->lt($birthDate)) {
+                $fail('Tanggal pemeriksaan tidak boleh sebelum tanggal lahir anak.');
+            }
+        };
+    }
+
+    private function attributes(array $result, string $calculationDate): array
+    {
+        $needs = $result['needs'];
+
+        return [
+            'child_id' => $result['child']->id,
+            'calculation_date' => $calculationDate,
+            'age' => $result['ageInMonths'],
+            'age_in_months' => $result['ageInMonths'],
+            'weight' => $result['weight'],
+            'height' => $result['height'],
+            'bmi' => $result['bmi'],
+            'nutrition_status' => $result['nutritionStatus'],
+            'recommendation' => $result['recommendation'],
+            'ideal_weight' => $result['idealWeight'],
+            'height_age_months' => $result['heightAgeMonths'],
+            'energy_per_kg' => $needs['energy_per_kg'],
+            'protein_requirement' => $needs['protein_requirement'],
+            'fat_requirement' => $needs['fat_requirement'],
+            'carbohydrate_requirement' => $needs['carbohydrate_requirement'],
+            'energy' => $needs['energy_requirement'] ?? 0,
+            'protein' => $needs['protein_requirement'] ?? 0,
+            'fat' => $needs['fat_requirement'] ?? 0,
+            'carbohydrate' => $needs['carbohydrate_requirement'] ?? 0,
+        ];
+    }
+
     private function calculateNutrition(
         $childId,
         $calculationDate,
@@ -168,20 +197,21 @@ class NutritionController extends Controller
         $calculationDate = Carbon::parse($calculationDate);
         $birthDate = Carbon::parse($child->birth_date);
 
-        $ageInMonths = $birthDate->diffInMonths($calculationDate);
+        $ageInMonths = (int) floor($birthDate->diffInMonths($calculationDate));
 
-        if ($child->gender === 'L') {
-            $gender = 'male';
-        } else {
-            $gender = 'female';
-        }
+        $gender = $this->anthropometry->normalizeGender($child->gender);
 
         $weight = (float) $weight;
         $height = (float) $height;
 
-        $heightMeter = $height / 100;
+        // Tinggi/panjang dikoreksi sesuai cara ukur anak.
+        $heightForAssessment = $this->anthropometry->adjustHeight(
+            $height,
+            $ageInMonths,
+            $child->measurement_method ?? 'standing'
+        );
 
-        $bmi = $weight / ($heightMeter * $heightMeter);
+        $bmi = $this->anthropometry->calculateBmi($weight, $heightForAssessment);
 
         /*
          * BB/U
@@ -196,7 +226,7 @@ class NutritionController extends Controller
         $weightStatus = 'Data standar tidak tersedia';
 
         if ($weightStandard) {
-            $weightZScore = $this->calculateZScore(
+            $weightZScore = $this->anthropometry->calculateZScore(
                 $weight,
                 $weightStandard
             );
@@ -210,7 +240,7 @@ class NutritionController extends Controller
          * PB/U atau TB/U
          */
 
-        if ($ageInMonths < 24) {
+        if ($ageInMonths <= 24) {
             $heightIndex = 'lfa';
             $heightLabel = 'PB/U';
         } else {
@@ -227,8 +257,8 @@ class NutritionController extends Controller
         $heightStatus = 'Data standar tidak tersedia';
 
         if ($heightStandard) {
-            $heightZScore = $this->calculateZScore(
-                $height,
+            $heightZScore = $this->anthropometry->calculateZScore(
+                $heightForAssessment,
                 $heightStandard
             );
 
@@ -241,7 +271,7 @@ class NutritionController extends Controller
          * BB/PB atau BB/TB
          */
 
-        if ($ageInMonths < 24) {
+        if ($ageInMonths <= 24) {
             $weightHeightIndex = 'wfl';
             $weightHeightLabel = 'BB/PB';
         } else {
@@ -249,17 +279,17 @@ class NutritionController extends Controller
             $weightHeightLabel = 'BB/TB';
         }
 
-        $weightHeightStandard = $this->findClosestHeightStandard(
+        $weightHeightStandard = $this->anthropometry->weightForHeightStandard(
             $gender,
-            $weightHeightIndex,
-            $height
+            $ageInMonths,
+            $heightForAssessment
         );
 
         $weightHeightZScore = null;
         $weightHeightStatus = 'Data standar tidak tersedia';
 
         if ($weightHeightStandard) {
-            $weightHeightZScore = $this->calculateZScore(
+            $weightHeightZScore = $this->anthropometry->calculateZScore(
                 $weight,
                 $weightHeightStandard
             );
@@ -282,7 +312,7 @@ class NutritionController extends Controller
         $bmiStatus = 'Data standar tidak tersedia';
 
         if ($bmiStandard) {
-            $bmiZScore = $this->calculateZScore(
+            $bmiZScore = $this->anthropometry->calculateZScore(
                 $bmi,
                 $bmiStandard
             );
@@ -314,8 +344,13 @@ class NutritionController extends Controller
             $bmiStatus
         );
 
+        $idealWeight = $this->anthropometry->idealWeight($gender, $ageInMonths, $heightForAssessment);
+
         return [
             'child' => $child,
+            'idealWeight' => $idealWeight,
+            'heightAgeMonths' => $this->anthropometry->findHeightAge($gender, $heightForAssessment),
+            'needs' => $this->anthropometry->nutritionNeeds($gender, $ageInMonths, $weight, $idealWeight),
             'ageInMonths' => $ageInMonths,
 
             'weight' => $weight,
@@ -342,76 +377,6 @@ class NutritionController extends Controller
             'nutritionStatus' => $nutritionStatus,
             'recommendation' => $recommendation,
         ];
-    }
-
-    private function calculateZScore(
-        float $value,
-        GrowthStandard $standard
-    ): float {
-        $points = [
-            -3 => (float) $standard->sd_minus_3,
-            -2 => (float) $standard->sd_minus_2,
-            -1 => (float) $standard->sd_minus_1,
-             0 => (float) $standard->median,
-             1 => (float) $standard->sd_plus_1,
-             2 => (float) $standard->sd_plus_2,
-             3 => (float) $standard->sd_plus_3,
-        ];
-
-        foreach ($points as $z => $standardValue) {
-            if ($value == $standardValue) {
-                return (float) $z;
-            }
-        }
-
-        $keys = array_keys($points);
-
-        for ($i = 0; $i < count($keys) - 1; $i++) {
-
-            $z1 = $keys[$i];
-            $z2 = $keys[$i + 1];
-
-            $v1 = $points[$z1];
-            $v2 = $points[$z2];
-
-            if ($value >= $v1 && $value <= $v2) {
-
-                if ($v2 == $v1) {
-                    return (float) $z1;
-                }
-
-                $zScore = $z1 +
-                    (($value - $v1) / ($v2 - $v1))
-                    * ($z2 - $z1);
-
-                return round($zScore, 2);
-            }
-        }
-
-        if ($value < $points[-3]) {
-            return -3;
-        }
-
-        if ($value > $points[3]) {
-            return 3;
-        }
-
-        return 0;
-    }
-
-    private function findClosestHeightStandard(
-        string $gender,
-        string $indexType,
-        float $height
-    ) {
-        return GrowthStandard::where('gender', $gender)
-            ->where('index_type', $indexType)
-            ->whereNotNull('measurement_value')
-            ->orderByRaw(
-                'ABS(measurement_value - ?)',
-                [$height]
-            )
-            ->first();
     }
 
     private function statusWeightForAge(

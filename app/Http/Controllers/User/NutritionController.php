@@ -6,12 +6,17 @@ use App\Http\Controllers\Controller;
 use App\Models\Child;
 use App\Models\GrowthStandard;
 use App\Models\NutritionCalculation;
+use App\Services\AnthropometryService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class NutritionController extends Controller
 {
+    public function __construct(private AnthropometryService $anthropometry)
+    {
+    }
+
     public function create()
     {
         $children = Child::where('user_id', Auth::id())
@@ -100,9 +105,6 @@ class NutritionController extends Controller
             'energy_per_kg' =>
                 $result['energy_per_kg'],
 
-            'energy_requirement' =>
-                $result['energy_requirement'],
-
             'solid_percentage' =>
                 $result['solid_percentage'],
 
@@ -164,7 +166,7 @@ class NutritionController extends Controller
         Carbon $calculationDate,
         int $ageInMonths
     ): array {
-        $gender = $this->normalizeGender(
+        $gender = $this->anthropometry->normalizeGender(
             $child->gender
         );
 
@@ -193,7 +195,7 @@ class NutritionController extends Controller
          * - terlentang = -0.7 cm
          */
         $heightForAssessment =
-            $this->adjustHeight(
+            $this->anthropometry->adjustHeight(
                 $height,
                 $ageInMonths,
                 $measurementMethod
@@ -202,7 +204,7 @@ class NutritionController extends Controller
         /*
          * BMI / IMT
          */
-        $bmi = $this->calculateBmi(
+        $bmi = $this->anthropometry->calculateBmi(
             $weight,
             $heightForAssessment
         );
@@ -235,7 +237,7 @@ class NutritionController extends Controller
                 ->first();
 
             if ($wfa) {
-                $z = $this->calculateZScore(
+                $z = $this->anthropometry->calculateZScore(
                     $weight,
                     $wfa
                 );
@@ -277,7 +279,7 @@ class NutritionController extends Controller
         }
 
         if ($heightStandard) {
-            $z = $this->calculateZScore(
+            $z = $this->anthropometry->calculateZScore(
                 $heightForAssessment,
                 $heightStandard
             );
@@ -294,20 +296,14 @@ class NutritionController extends Controller
          * Tinggi/panjang yang digunakan
          * adalah tinggi yang sudah dikoreksi.
          */
-        $wfhStandard = GrowthStandard::where(
-            'index_type',
-            'wfh'
-        )
-            ->where('gender', $gender)
-            ->whereNotNull('measurement_value')
-            ->orderByRaw(
-                'ABS(measurement_value - ?)',
-                [$heightForAssessment]
-            )
-            ->first();
+        $wfhStandard = $this->anthropometry->weightForHeightStandard(
+            $gender,
+            $ageInMonths,
+            $heightForAssessment
+        );
 
         if ($wfhStandard) {
-            $z = $this->calculateZScore(
+            $z = $this->anthropometry->calculateZScore(
                 $weight,
                 $wfhStandard
             );
@@ -333,7 +329,7 @@ class NutritionController extends Controller
             ->first();
 
         if ($bmiStandard) {
-            $z = $this->calculateZScore(
+            $z = $this->anthropometry->calculateZScore(
                 $bmi,
                 $bmiStandard
             );
@@ -375,85 +371,33 @@ class NutritionController extends Controller
         /*
          * Height age
          */
-        $heightAgeMonths =
-            $this->findHeightAge(
-                $gender,
-                $heightForAssessment
-            );
+        $heightAgeMonths = $this->anthropometry->findHeightAge(
+            $gender,
+            $heightForAssessment
+        );
 
         /*
-         * Berat badan ideal
+         * Berat badan ideal (median BB/PB atau BB/TB).
+         * Jika tidak tersedia, energi dihitung dari berat aktual.
          */
-        $idealWeight = null;
-
-        if (
-            $ageInMonths <= 60 &&
-            $heightAgeMonths !== null
-        ) {
-            $idealWeightStandard =
-                GrowthStandard::where(
-                    'index_type',
-                    'wfa'
-                )
-                    ->where('gender', $gender)
-                    ->where(
-                        'age_month',
-                        $heightAgeMonths
-                    )
-                    ->first();
-
-            if ($idealWeightStandard) {
-                $idealWeight =
-                    (float) $idealWeightStandard->median;
-            }
-        }
-
-        /*
-         * Fallback menggunakan BB/TB
-         */
-        if ($idealWeight === null) {
-            $idealWeightStandard =
-                GrowthStandard::where(
-                    'index_type',
-                    'wfh'
-                )
-                    ->where('gender', $gender)
-                    ->whereNotNull('measurement_value')
-                    ->orderByRaw(
-                        'ABS(measurement_value - ?)',
-                        [$heightForAssessment]
-                    )
-                    ->first();
-
-            if ($idealWeightStandard) {
-                $idealWeight =
-                    (float) $idealWeightStandard->median;
-            }
-        }
-
-        $energyWeight =
-            $idealWeight !== null
-                ? $idealWeight
-                : $weight;
+        $idealWeight = $this->anthropometry->idealWeight(
+            $gender,
+            $ageInMonths,
+            $heightForAssessment
+        );
 
         /*
          * Kebutuhan energi
          */
-        $energyPerKg =
-            $this->getEnergyPerKg(
-                $ageInMonths,
-                $gender
-            );
+        $needs = $this->anthropometry->nutritionNeeds(
+            $gender,
+            $ageInMonths,
+            $weight,
+            $idealWeight
+        );
 
-        $energyRequirement = null;
-
-        if ($energyPerKg !== null) {
-            $energyRequirement = round(
-                $energyWeight *
-                    $energyPerKg,
-                2
-            );
-        }
+        $energyPerKg = $needs['energy_per_kg'];
+        $energyRequirement = $needs['energy_requirement'];
 
         /*
          * Pembagian makanan
@@ -503,35 +447,9 @@ class NutritionController extends Controller
         /*
          * Zat gizi makro
          */
-        $proteinRequirement = null;
-        $fatRequirement = null;
-        $carbohydrateRequirement = null;
-
-        if ($energyRequirement !== null) {
-            $proteinEnergy =
-                $energyRequirement * 0.12;
-
-            $fatEnergy =
-                $energyRequirement * 0.30;
-
-            $carbohydrateEnergy =
-                $energyRequirement * 0.58;
-
-            $proteinRequirement = round(
-                $proteinEnergy / 4,
-                2
-            );
-
-            $fatRequirement = round(
-                $fatEnergy / 9,
-                2
-            );
-
-            $carbohydrateRequirement = round(
-                $carbohydrateEnergy / 4,
-                2
-            );
-        }
+        $proteinRequirement = $needs['protein_requirement'];
+        $fatRequirement = $needs['fat_requirement'];
+        $carbohydrateRequirement = $needs['carbohydrate_requirement'];
 
         /*
          * Food quantitative
@@ -666,197 +584,6 @@ class NutritionController extends Controller
         ];
     }
 
-    private function adjustHeight(
-        float $height,
-        int $ageInMonths,
-        string $measurementMethod
-    ): float {
-        $measurementMethod =
-            strtolower(
-                trim($measurementMethod)
-            );
-
-        /*
-         * Anak 0-24 bulan:
-         * standar menggunakan panjang badan
-         * dalam posisi terlentang.
-         */
-        if ($ageInMonths <= 24) {
-            if ($measurementMethod === 'standing') {
-                return round(
-                    $height + 0.7,
-                    2
-                );
-            }
-
-            return round(
-                $height,
-                2
-            );
-        }
-
-        /*
-         * Anak di atas 24 bulan:
-         * standar menggunakan tinggi badan
-         * dalam posisi berdiri.
-         */
-        if ($measurementMethod === 'recumbent') {
-            return round(
-                $height - 0.7,
-                2
-            );
-        }
-
-        return round(
-            $height,
-            2
-        );
-    }
-
-    private function findHeightAge(
-        string $gender,
-        float $height
-    ): ?int {
-        $standards = GrowthStandard::where(
-            'index_type',
-            'hfa'
-        )
-            ->where('gender', $gender)
-            ->whereNotNull('median')
-            ->orderBy('age_month')
-            ->get();
-
-        if ($standards->isEmpty()) {
-            $standards = GrowthStandard::where(
-                'index_type',
-                'lfa'
-            )
-                ->where('gender', $gender)
-                ->whereNotNull('median')
-                ->orderBy('age_month')
-                ->get();
-        }
-
-        if ($standards->isEmpty()) {
-            return null;
-        }
-
-        $closest = null;
-        $smallestDifference = null;
-
-        foreach ($standards as $standard) {
-            $median =
-                (float) $standard->median;
-
-            $difference =
-                abs(
-                    $height - $median
-                );
-
-            if (
-                $smallestDifference === null ||
-                $difference < $smallestDifference
-            ) {
-                $smallestDifference =
-                    $difference;
-
-                $closest =
-                    $standard;
-            }
-        }
-
-        if (!$closest) {
-            return null;
-        }
-
-        return (int) $closest->age_month;
-    }
-
-    private function getEnergyPerKg(
-        int $ageInMonths,
-        string $gender
-    ): ?float {
-        if ($ageInMonths <= 6) {
-            return 120;
-        }
-
-        if ($ageInMonths <= 12) {
-            return 110;
-        }
-
-        if ($ageInMonths <= 36) {
-            return 100;
-        }
-
-        if ($ageInMonths <= 72) {
-            return 90;
-        }
-
-        if ($ageInMonths <= 108) {
-            return 80;
-        }
-
-        if ($ageInMonths <= 144) {
-            return $gender === 'male'
-                ? 65
-                : 55;
-        }
-
-        if ($ageInMonths <= 216) {
-            return $gender === 'male'
-                ? 55
-                : 45;
-        }
-
-        return null;
-    }
-
-    private function calculateBmi(
-        float $weight,
-        float $height
-    ): float {
-        if ($height <= 0) {
-            return 0;
-        }
-
-        $heightMeter =
-            $height / 100;
-
-        return round(
-            $weight /
-                ($heightMeter * $heightMeter),
-            2
-        );
-    }
-
-    private function normalizeGender(
-        ?string $gender
-    ): string {
-        $gender =
-            strtolower(
-                trim(
-                    (string) $gender
-                )
-            );
-
-        if (
-            in_array(
-                $gender,
-                [
-                    'l',
-                    'laki-laki',
-                    'male',
-                    'm',
-                ],
-                true
-            )
-        ) {
-            return 'male';
-        }
-
-        return 'female';
-    }
-
     private function formatAge(
         int $years,
         int $months
@@ -865,124 +592,6 @@ class NutritionController extends Controller
             ' tahun ' .
             $months .
             ' bulan';
-    }
-
-    private function calculateZScore(
-        float $value,
-        GrowthStandard $standard
-    ): float {
-        $points = [
-            -3 => (float) $standard->sd_minus_3,
-            -2 => (float) $standard->sd_minus_2,
-            -1 => (float) $standard->sd_minus_1,
-             0 => (float) $standard->median,
-             1 => (float) $standard->sd_plus_1,
-             2 => (float) $standard->sd_plus_2,
-             3 => (float) $standard->sd_plus_3,
-        ];
-
-        /*
-         * Pastikan data standar lengkap.
-         */
-        foreach ($points as $z => $measurement) {
-            if ($measurement <= 0) {
-                unset($points[$z]);
-            }
-        }
-
-        if (count($points) < 2) {
-            return 0;
-        }
-
-        $keys = array_keys($points);
-
-        /*
-         * Nilai berada di bawah -3 SD.
-         */
-        if ($value <= $points[$keys[0]]) {
-            $z1 = $keys[0];
-            $z2 = $keys[1];
-
-            return round(
-                $this->interpolateZScore(
-                    $value,
-                    $points[$z1],
-                    $points[$z2],
-                    $z1,
-                    $z2
-                ),
-                2
-            );
-        }
-
-        /*
-         * Nilai berada di atas +3 SD.
-         */
-        $last = count($keys) - 1;
-
-        if ($value >= $points[$keys[$last]]) {
-            $z1 = $keys[$last - 1];
-            $z2 = $keys[$last];
-
-            return round(
-                $this->interpolateZScore(
-                    $value,
-                    $points[$z1],
-                    $points[$z2],
-                    $z1,
-                    $z2
-                ),
-                2
-            );
-        }
-
-        /*
-         * Cari interval SD yang sesuai.
-         */
-        for ($i = 0; $i < count($keys) - 1; $i++) {
-            $z1 = $keys[$i];
-            $z2 = $keys[$i + 1];
-
-            $v1 = $points[$z1];
-            $v2 = $points[$z2];
-
-            if (
-                $value >= $v1 &&
-                $value <= $v2
-            ) {
-                return round(
-                    $this->interpolateZScore(
-                        $value,
-                        $v1,
-                        $v2,
-                        $z1,
-                        $z2
-                    ),
-                    2
-                );
-            }
-        }
-
-        return 0;
-    }
-
-    private function interpolateZScore(
-        float $value,
-        float $value1,
-        float $value2,
-        int $z1,
-        int $z2
-    ): float {
-        if ($value2 == $value1) {
-            return (float) $z1;
-        }
-
-        return $z1 +
-            (
-                ($value - $value1) /
-                ($value2 - $value1)
-            ) *
-            ($z2 - $z1);
     }
 
     private function interpretWeightForAge(

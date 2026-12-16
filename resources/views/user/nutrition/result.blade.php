@@ -163,7 +163,7 @@
             </div>
 
 
-            <div class="grid md:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
 
 
                 <!-- NAMA -->
@@ -233,6 +233,21 @@
                     <p class="font-bold text-[#34156F] mt-1">
                         {{ number_format((float) $result['height'], 2, ',', '.') }}
                         cm
+                    </p>
+
+                </div>
+
+
+                <!-- IMT -->
+                <div class="value-card p-4">
+
+                    <p class="text-xs text-gray-500">
+                        IMT
+                    </p>
+
+                    <p class="font-bold text-[#34156F] mt-1">
+                        {{ number_format((float) $result['bmi'], 2, ',', '.') }}
+                        kg/m²
                     </p>
 
                 </div>
@@ -834,79 +849,6 @@
 
 
         <!-- =====================================================
-             DATA BMI
-        ====================================================== -->
-        <section class="card p-6 mb-6">
-
-            <div class="flex items-center gap-3 mb-6">
-
-                <div class="w-12 h-12 rounded-xl bg-purple-100 flex items-center justify-center text-2xl">
-                    📈
-                </div>
-
-                <div>
-
-                    <h2 class="text-xl font-bold text-[#34156F]">
-                        Data Antropometri
-                    </h2>
-
-                    <p class="text-sm text-gray-500">
-                        Nilai pengukuran yang digunakan
-                    </p>
-
-                </div>
-
-            </div>
-
-
-            <div class="grid md:grid-cols-3 gap-4">
-
-                <div class="value-card p-5">
-
-                    <p class="text-sm text-gray-500">
-                        Berat Badan
-                    </p>
-
-                    <p class="text-2xl font-bold text-[#34156F] mt-1">
-                        {{ number_format((float) $result['weight'], 2, ',', '.') }}
-                        kg
-                    </p>
-
-                </div>
-
-
-                <div class="value-card p-5">
-
-                    <p class="text-sm text-gray-500">
-                        Tinggi Badan
-                    </p>
-
-                    <p class="text-2xl font-bold text-[#34156F] mt-1">
-                        {{ number_format((float) $result['height'], 2, ',', '.') }}
-                        cm
-                    </p>
-
-                </div>
-
-
-                <div class="value-card p-5">
-
-                    <p class="text-sm text-gray-500">
-                        IMT / BMI
-                    </p>
-
-                    <p class="text-2xl font-bold text-[#34156F] mt-1">
-                        {{ number_format((float) $result['bmi'], 2, ',', '.') }}
-                    </p>
-
-                </div>
-
-            </div>
-
-        </section>
-
-
-        <!-- =====================================================
              KEBUTUHAN ENERGI
         ====================================================== -->
         <section class="card p-6 mb-6">
@@ -960,7 +902,11 @@
                     @else
 
                         <p class="text-lg font-bold text-gray-500 mt-1">
-                            Tidak tersedia
+                            -
+                        </p>
+
+                        <p class="text-xs text-gray-500 mt-1">
+                            BB ideal tidak tersedia untuk tinggi/umur ini
                         </p>
 
                     @endif
@@ -1000,7 +946,11 @@
                     @else
 
                         <p class="text-lg font-bold text-gray-500 mt-1">
-                            Tidak tersedia
+                            -
+                        </p>
+
+                        <p class="text-xs text-gray-500 mt-1">
+                            Usia tinggi tidak tersedia untuk tinggi ini
                         </p>
 
                     @endif
@@ -1077,7 +1027,6 @@
 
 
             @if(
-                $result['ideal_weight'] !== null &&
                 $result['energy_per_kg'] !== null &&
                 $result['energy_requirement'] !== null
             )
@@ -1089,13 +1038,13 @@
                     </p>
 
                     <p class="text-gray-600 text-sm">
-                        BB Ideal × Kebutuhan Energi
+                        {{ $result['ideal_weight'] !== null ? 'BB Ideal' : 'BB Aktual' }} × Kebutuhan Energi
                     </p>
 
                     <p class="font-bold text-[#34156F] mt-2">
 
                         {{ number_format(
-                            (float) $result['ideal_weight'],
+                            (float) ($result['ideal_weight'] ?? $result['weight']),
                             2,
                             ',',
                             '.'
@@ -1126,6 +1075,12 @@
                         kkal/hari
 
                     </p>
+
+                    @if($result['ideal_weight'] === null)
+                        <p class="text-xs text-gray-500 mt-2">
+                            BB ideal tidak tersedia, sehingga energi dihitung dari berat badan aktual.
+                        </p>
+                    @endif
 
                 </div>
 

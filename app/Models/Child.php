@@ -18,6 +18,7 @@ class Child extends Model
         'gender',
         'weight',
         'height',
+        'measurement_method',
     ];
 
     protected $casts = [

@@ -52,6 +52,7 @@ class ChildController extends Controller
             'gender' => 'required|in:L,P',
             'weight' => 'required|numeric|min:0',
             'height' => 'required|numeric|min:0',
+            'measurement_method' => 'required|in:recumbent,standing',
         ], [
             'user_id.required' => 'Orang tua / user wajib dipilih.',
             'user_id.exists' => 'User yang dipilih tidak ditemukan.',
@@ -73,6 +74,7 @@ class ChildController extends Controller
             'gender' => $request->gender,
             'weight' => $request->weight,
             'height' => $request->height,
+            'measurement_method' => $request->measurement_method,
         ]);
 
         return redirect()
@@ -118,6 +120,7 @@ class ChildController extends Controller
             'gender' => 'required|in:L,P',
             'weight' => 'required|numeric|min:0',
             'height' => 'required|numeric|min:0',
+            'measurement_method' => 'required|in:recumbent,standing',
         ], [
             'user_id.required' => 'Orang tua / user wajib dipilih.',
             'user_id.exists' => 'User yang dipilih tidak ditemukan.',
@@ -139,6 +142,7 @@ class ChildController extends Controller
             'gender' => $request->gender,
             'weight' => $request->weight,
             'height' => $request->height,
+            'measurement_method' => $request->measurement_method,
         ]);
 
         return redirect()

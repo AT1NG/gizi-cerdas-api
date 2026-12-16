@@ -87,6 +87,7 @@ class ChildController extends Controller
                 'min:0',
                 'max:250'
             ],
+            'measurement_method' => 'required|in:recumbent,standing',
         ], [
 
             'name.required' => 'Nama anak wajib diisi.',
@@ -156,6 +157,7 @@ class ChildController extends Controller
             'weight' => $validated['weight'],
 
             'height' => $validated['height'],
+            'measurement_method' => $validated['measurement_method'],
         ]);
 
 
@@ -248,6 +250,7 @@ class ChildController extends Controller
                 'min:0',
                 'max:250'
             ],
+            'measurement_method' => 'required|in:recumbent,standing',
         ]);
 
 
@@ -288,6 +291,7 @@ class ChildController extends Controller
             'weight' => $validated['weight'],
 
             'height' => $validated['height'],
+            'measurement_method' => $validated['measurement_method'],
 
         ]);
 

@@ -818,6 +818,23 @@
 
                     </div>
 
+
+                    <div class="form-group">
+                        <label for="measurement_method">
+                            Cara Ukur
+                            <span class="required">*</span>
+                        </label>
+
+                        <select id="measurement_method" name="measurement_method" class="form-control" required>
+                            <option value="standing" @selected(old('measurement_method', $child->measurement_method) === 'standing')>Berdiri (tinggi badan)</option>
+                            <option value="recumbent" @selected(old('measurement_method', $child->measurement_method) === 'recumbent')>Terlentang (panjang badan)</option>
+                        </select>
+
+                        <div class="form-help">
+                            Pilih posisi anak saat diukur.
+                        </div>
+                    </div>
+
                 </div>
 
 

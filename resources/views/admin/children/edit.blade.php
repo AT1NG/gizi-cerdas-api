@@ -200,6 +200,20 @@
 
                     </div>
 
+
+                    <div>
+                        <label class="block text-sm font-semibold text-gray-700 mb-2">
+                            Cara Ukur
+                        </label>
+
+                        <select name="measurement_method"
+                            class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-green-500"
+                            required>
+                            <option value="standing" @selected(old('measurement_method', $child->measurement_method) === 'standing')>Berdiri (tinggi badan)</option>
+                            <option value="recumbent" @selected(old('measurement_method', $child->measurement_method) === 'recumbent')>Terlentang (panjang badan)</option>
+                        </select>
+                    </div>
+
                 </div>
 
 

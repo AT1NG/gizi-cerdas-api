@@ -27,9 +27,10 @@ class ChildController extends Controller
             'gender' => 'required|in:Laki-laki,Perempuan',
             'weight' => 'required|numeric|min:0',
             'height' => 'required|numeric|min:0',
+            'measurement_method' => 'sometimes|required|in:recumbent,standing',
         ]);
 
-        $child = Child::create([
+        $child = Child::create($request->only('measurement_method') + [
             'user_id' => $request->user()->id,
             'name' => $request->name,
             'birth_date' => $request->birth_date,
@@ -76,9 +77,10 @@ class ChildController extends Controller
             'gender' => 'required|in:Laki-laki,Perempuan',
             'weight' => 'required|numeric|min:0',
             'height' => 'required|numeric|min:0',
+            'measurement_method' => 'sometimes|required|in:recumbent,standing',
         ]);
 
-        $child->update([
+        $child->update($request->only('measurement_method') + [
             'name' => $request->name,
             'birth_date' => $request->birth_date,
             'gender' => $request->gender,
