@@ -75,9 +75,9 @@ class AnthropometryService
         return [
             'energy_per_kg' => $energyPerKg,
             'energy_requirement' => $energy,
-            'protein_requirement' => $energy === null ? null : round($energy * 0.12 / 4, 2),
+            'protein_requirement' => $energy === null ? null : round($energy * 0.15 / 4, 2),
             'fat_requirement' => $energy === null ? null : round($energy * 0.30 / 9, 2),
-            'carbohydrate_requirement' => $energy === null ? null : round($energy * 0.58 / 4, 2),
+            'carbohydrate_requirement' => $energy === null ? null : round($energy * 0.55 / 4, 2),
         ];
     }
 
